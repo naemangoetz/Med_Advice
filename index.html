@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Endoscopy Medication Advice Generator</title>
+    <style>
+        :root { --primary: #0056b3; --accent: #eef2f7; --border: #ced4da; }
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #f4f6f8; margin: 0; padding: 20px; color: #333; }
+        
+        .container { display: flex; gap: 20px; max-width: 1400px; margin: 0 auto; }
+        .editor { flex: 4; background: white; padding: 25px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); height: 90vh; overflow-y: auto; }
+        .preview { flex: 5; background: white; padding: 50px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); height: 90vh; overflow-y: auto; }
+
+        h2, h3 { color: var(--primary); border-bottom: 2px solid var(--accent); padding-bottom: 8px; margin-top: 0; }
+        h3 { font-size: 1.1em; margin-top: 25px; color: #444; border-color: #ddd; }
+
+        .row { display: flex; gap: 15px; margin-bottom: 12px; }
+        .col { flex: 1; }
+        label { display: block; font-size: 0.85em; font-weight: 600; margin-bottom: 4px; color: #555; }
+        input[type="text"], input[type="date"], input[type="number"], select {
+            width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 4px; font-size: 0.9em; box-sizing: border-box;
+        }
+
+        /* Med Groups */
+        .med-group { background: #fff; border: 1px solid #eee; margin-bottom: 8px; border-radius: 4px; transition: all 0.2s; }
+        .med-header { 
+            padding: 12px; display: flex; align-items: center; justify-content: space-between; 
+            background: #f8f9fa; cursor: pointer; user-select: none;
+        }
+        .med-header:hover { background: #e9ecef; }
+        .med-check { transform: scale(1.2); margin-right: 12px; cursor: pointer; }
+        
+        .med-controls { 
+            display: none; padding: 15px; background: #f1f8ff; border-top: 1px solid #dee2e6; 
+            gap: 15px; align-items: flex-end;
+        }
+        
+        .med-group.active { border-color: #b8daff; }
+        .med-group.active .med-controls { display: flex; }
+        .med-check:checked ~ span { font-weight: bold; color: var(--primary); }
+
+        /* Preview Area */
+        #letterOutput { font-family: Arial, sans-serif; font-size: 14px; line-height: 1.5; color: black; }
+        .out-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+        .out-table td, .out-table th { border: 1px solid black; padding: 8px; vertical-align: top; text-align: left; }
+        .out-header { background-color: #f0f0f0; font-weight: bold; }
+        
+        .badge { 
+            background: black; color: white; font-weight: bold; 
+            padding: 6px 12px; display: inline-block; margin: 25px 0 10px 0; text-transform: uppercase; letter-spacing: 1px;
+        }
+        .warning { color: #d32f2f; font-weight: bold; background: #fff5f5; padding: 10px; border: 1px solid #ffcdd2; display: inline-block;}
+
+        .btn-bar { position: sticky; bottom: 0; background: white; padding: 15px 0; border-top: 1px solid #ddd; margin-top: 20px; display: flex; gap: 10px; }
+        .btn { flex: 1; padding: 12px; border: none; font-weight: bold; cursor: pointer; border-radius: 4px; font-size: 1rem; }
+        .btn-print { background: #28a745; color: white; }
+        .btn-copy { background: var(--primary); color: white; }
+
+        @media print {
+            .editor { display: none; }
+            .container { display: block; max-width: 100%; }
+            .preview { box-shadow: none; padding: 0; height: auto; overflow: visible; }
+            body { background: white; padding: 0; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="editor">
+        <h2>Doctor & Procedure Details</h2>
+        <div class="row">
+            <div class="col">
+                <label>Treating Doctor</label>
+                <input type="text" id="docName" value="MEDICAL OFFICER" oninput="update()">
+            </div>
+        </div>
+        <div class="row">
+            <div class="col">
+                <label>Patient Name</label>
+                <input type="text" id="ptName" placeholder="Patient Name" oninput="update()">
+            </div>
+            <div class="col">
+                <label>Procedure Type</label>
+                <select id="procType" onchange="update()">
+                    <option>Endoscopy</option>
+                    <option>Colonoscopy</option>
+                    <option>Endoscopy & Colonoscopy</option>
+                </select>
+            </div>
+        </div>
+        <div class="row">
+            <div class="col">
+                <label>Procedure Date</label>
+                <input type="date" id="procDate" onchange="update()">
+            </div>
+            <div class="col">
+                <label>Session</label>
+                <select id="session" onchange="update()">
+                    <option value="Morning">Morning</option>
+                    <option value="Afternoon">Afternoon</option>
+                    <option value="All Day">All Day</option>
+                </select>
+            </div>
+        </div>
+
+        <h3>Antiplatelets</h3>
+        
+        <div class="med-group" id="grp-aspirin">
+            <label class="med-header">
+                <div><input type="checkbox" class="med-check" data-name="Aspirin" onchange="toggleMed(this)"> <span>Aspirin</span></div>
+            </label>
+            <div class="med-controls">
+                <div class="col">
+                    <label>Action</label>
+                    <select class="med-days" onchange="update()">
+                        <option value="7">Stop 7 Days Before</option>
+                        <option value="5">Stop 5 Days Before</option>
+                        <option value="3">Stop 3 Days Before</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="med-group" id="grp-clop">
+            <label class="med-header">
+                <div><input type="checkbox" class="med-check" data-name="Clopidogrel (Plavix)" onchange="toggleMed(this)"> <span>Clopidogrel (Plavix)</span></div>
+            </label>
+            <div class="med-controls">
+                <div class="col">
+                    <label>Stop Time</label>
+                    <select class="med-days" onchange="update()">
+                        <option value="7">7 Days Before</option>
+                        <option value="5">5 Days Before</option>
+                    </select>
+                </div>
+                <div class="col" style="flex:2">
+                    <label>Protocol</label>
+                    <select id="clopAction" onchange="update()">
+                        <option value="stop">Simply Stop</option>
+                        <option value="bridge">Stop & Substitute with Aspirin</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="med-group" id="grp-tica">
+            <label class="med-header">
+                <div><input type="checkbox" class="med-check" data-name="Ticagrelor (Brilinta)" onchange="toggleMed(this)"> <span>Ticagrelor (Brilinta)</span></div>
+            </label>
+            <div class="med-controls">
+                <div class="col">
+                    <label>Stop Time</label>
+                    <select class="med-days" onchange="update()">
+                        <option value="5">5 Days Before</option>
+                        <option value="7">7 Days Before</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <h3>Anticoagulants</h3>
+
+        <div class="med-group" id="grp-apix">
+            <label class="med-header">
+                <div><input type="checkbox" class="med-check" data-name="Apixaban (Eliquis)" onchange="toggleMed(this)"> <span>Apixaban (Eliquis)</span></div>
+            </label>
+            <div class="med-controls">
+                <div class="col">
+                    <label>Stop Time</label>
+                    <select class="med-days" onchange="update()">
+                        <option value="2">2 Days (48h)</option>
+                        <option value="3">3 Days (72h)</option>
+                    </select>
+                </div>
+                <div class="col">
+                    <label>Last Dose</label>
+                    <select class="med-time" onchange="update()">
+                        <option value="Morning">Morning</option>
+                        <option value="Evening">Evening</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="med-group" id="grp-riva">
+            <label class="med-header">
+                <div><input type="checkbox" class="med-check" data-name="Rivaroxaban (Xarelto)" onchange="toggleMed(this)"> <span>Rivaroxaban (Xarelto)</span></div>
+            </label>
+            <div class="med-controls">
+                <div class="col">
+                    <label>Stop Time</label>
+                    <select class="med-days" onchange="update()">
+                        <option value="2">2 Days (48h)</option>
+                        <option value="3">3 Days (72h)</option>
+                    </select>
+                </div>
+                <div class="col">
+                    <label>Last Dose</label>
+                    <select class="med-time" onchange="update()">
+                        <option value="Morning">Morning</option>
+                        <option value="Evening">Evening</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="med-group" id="grp-dabi">
+            <label class="med-header">
+                <div><input type="checkbox" class="med-check" data-name="Dabigatran (Pradaxa)" onchange="toggleMed(this)"> <span>Dabigatran (Pradaxa)</span></div>
+            </label>
+            <div class="med-controls">
+                <div class="col">
+                    <label>Stop Time</label>
+                    <select class="med-days" onchange="update()">
+                        <option value="2">2 Days (48h)</option>
+                        <option value="3">3 Days (72h)</option>
+                    </select>
+                </div>
+                <div class="col">
+                    <label>Last Dose</label>
+                    <select class="med-time" onchange="update()">
+                        <option value="Morning">Morning</option>
+                        <option value="Evening">Evening</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="med-group" id="grp-warf">
+            <label class="med-header">
+                <div><input type="checkbox" class="med-check" data-name="Warfarin" onchange="toggleMed(this)"> <span>Warfarin</span></div>
+            </label>
+            <div class="med-controls">
+                <div class="col">
+                    <label>Stop Time</label>
+                    <select class="med-days" onchange="update()">
+                        <option value="5">5 Days Before</option>
+                        <option value="3">3 Days Before</option>
+                    </select>
+                </div>
+                <div class="col">
+                    <label>Instruction</label>
+                    <input type="text" class="med-note" placeholder="e.g. INR check required" oninput="update()">
+                </div>
+            </div>
+        </div>
+
+        <h3>Diabetes - Oral/Injectable</h3>
+
+        <div class="med-group" id="grp-sglt2">
+            <label class="med-header">
+                <div><input type="checkbox" class="med-check" data-name="SGLT2 Inhibitor (Jardiance/Forxiga)" onchange="toggleMed(this)"> <span>SGLT2 (Jardiance/Forxiga)</span></div>
+            </label>
+            <div class="med-controls">
+                <div class="col">
+                    <label>Stop Time</label>
+                    <select class="med-days" onchange="update()">
+                        <option value="3">3 Days Before (Standard)</option>
+                        <option value="2">2 Days Before</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="med-group" id="grp-met">
+            <label class="med-header">
+                <div><input type="checkbox" class="med-check" data-name="Metformin" onchange="toggleMed(this)"> <span>Metformin</span></div>
+            </label>
+            <div class="med-controls">
+                <div class="col">
+                    <label>Timing</label>
+                    <select class="med-action-select" onchange="update()">
+                        <option value="0">Last dose DAY OF procedure</option>
+                        <option value="1">Last dose 24 hrs Prior</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+         <div class="med-group" id="grp-glp1">
+            <label class="med-header">
+                <div><input type="checkbox" class="med-check" data-name="GLP-1 Injection (Ozempic/Trulicity)" onchange="toggleMed(this)"> <span>GLP-1 (Ozempic/Trulicity)</span></div>
+            </label>
+            <div class="med-controls">
+                <div class="col">
+                    <label>Timing</label>
+                    <select class="med-action-select" onchange="update()">
+                        <option value="0">Last dose DAY OF procedure</option>
+                        <option value="7">Last dose 7 Days Prior</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="med-group" id="grp-sulf">
+            <label class="med-header">
+                <div><input type="checkbox" class="med-check" data-name="Sulfonylurea (Gliclazide)" onchange="toggleMed(this)"> <span>Sulfonylurea (Gliclazide)</span></div>
+            </label>
+            <div class="med-controls">
+                <div class="col">
+                    <label>Timing</label>
+                    <select class="med-action-select" onchange="update()">
+                        <option value="0">Last dose DAY OF procedure</option>
+                        <option value="1">Last dose 24 hrs Prior</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <h3>Diabetes - Insulin</h3>
+        
+        <div class="med-group" id="grp-ins-long">
+            <label class="med-header">
+                <div><input type="checkbox" class="med-check" data-name="Long Acting Insulin (Lantus/Optisulin)" onchange="toggleMed(this)"> <span>Long Acting (Lantus/Levemir)</span></div>
+            </label>
+            <div class="med-controls">
+                <div class="col">
+                    <label>Usual Dose (Units)</label>
+                    <input type="number" class="med-dose" placeholder="e.g. 50" oninput="update()">
+                </div>
+                <div class="col" style="flex:2">
+                    <label>Protocol</label>
+                    <select class="med-ins-action" onchange="update()">
+                        <option value="half_night">Take HALF DOSE night before</option>
+                        <option value="full_night">Take FULL DOSE night before</option>
+                        <option value="omit_morn">OMIT morning of procedure</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="med-group" id="grp-ins-rapid">
+            <label class="med-header">
+                <div><input type="checkbox" class="med-check" data-name="Rapid Insulin (NovoRapid/NovoMix)" onchange="toggleMed(this)"> <span>Rapid/Mixed (NovoRapid)</span></div>
+            </label>
+            <div class="med-controls">
+                <div class="col">
+                    <label>Usual Dose (Units)</label>
+                    <input type="number" class="med-dose" placeholder="e.g. 20" oninput="update()">
+                </div>
+                <div class="col" style="flex:2">
+                    <label>Protocol</label>
+                    <select class="med-ins-action" onchange="update()">
+                        <option value="omit_morn">OMIT morning of procedure</option>
+                        <option value="half_morn">Take HALF DOSE morning of</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="btn-bar">
+            <button class="btn btn-copy" onclick="copyToClipboard()">Copy to Clipboard (EMR)</button>
+            <button class="btn btn-print" onclick="window.print()">Print</button>
+        </div>
+    </div>
+
+    <div class="preview">
+        <div id="letterOutput">
+            <p>Dear <strong id="outName">PATIENT</strong>,</p>
+            
+            <p>This summary outlines what medications need to be withheld or adjusted before your procedure.</p>
+            
+            <table class="out-table">
+                <tr>
+                    <td class="out-header" style="width: 25%">Date of Procedure</td>
+                    <td style="width: 25%"><span id="outDate"></span></td>
+                    <td class="out-header" style="width: 25%">Operation</td>
+                    <td style="width: 25%"><span id="outProc"></span></td>
+                </tr>
+                <tr>
+                    <td class="out-header">Session</td>
+                    <td><span id="outSession"></span></td>
+                    <td class="out-header">Doctor</td>
+                    <td><span id="outDocName"></span></td>
+                </tr>
+            </table>
+
+            <p>Continue to take ALL your medications as normal with sips of water, EXCEPT for the following instructions below:</p>
+            <div id="aspirinBridgeText" class="warning" style="display:none;">
+                Note: Please STOP Clopidogrel as indicated below, but take Aspirin 100mg daily instead until the day of procedure.
+            </div>
+
+            <div id="section-thinners" style="display:none;">
+                <div class="badge">STOP - Blood Thinners</div>
+                <table class="out-table">
+                    <thead>
+                        <tr class="out-header">
+                            <th style="width: 40%">Medication Name</th>
+                            <th style="width: 60%">Last Dose Date & Timing</th>
+                        </tr>
+                    </thead>
+                    <tbody id="table-thinners"></tbody>
+                </table>
+            </div>
+
+            <div id="section-diabetes" style="display:none;">
+                <div class="badge">ADJUST - Diabetes Medication</div>
+                <table class="out-table">
+                    <thead>
+                        <tr class="out-header">
+                            <th style="width: 35%">Medication</th>
+                            <th style="width: 15%">Usual Dose</th>
+                            <th style="width: 50%">Instruction</th>
+                        </tr>
+                    </thead>
+                    <tbody id="table-diabetes"></tbody>
+                </table>
+                <p style="font-size: 0.9em; font-style: italic;">* If you experience low blood sugar (Hypoglycemia), treat with sugary fluids (lemonade/juice) rather than solid food.</p>
+            </div>
+
+            <p>If your surgery is cancelled and you require further instruction, please contact the Preadmission Clinic.</p>
+            <p>Your doctor will inform you when to restart your medication after the surgery.</p>
+
+            <br><br>
+            <p>Thank you,</p>
+            <p><strong id="outDocSign"></strong></p>
+        </div>
+    </div>
+</div>
+
+<script>
+    window.onload = function() {
+        const t = new Date();
+        t.setDate(t.getDate() + 14); 
+        document.getElementById('procDate').valueAsDate = t;
+        update();
+    };
+
+    function toggleMed(checkbox) {
+        const group = checkbox.closest('.med-group');
+        if(checkbox.checked) {
+            group.classList.add('active');
+        } else {
+            group.classList.remove('active');
+        }
+        update();
+    }
+
+    function formatDate(d) {
+        if(!d || isNaN(d)) return "Check Date";
+        const day = ("0" + d.getDate()).slice(-2);
+        const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        const year = d.getFullYear();
+        return `${day} ${months[d.getMonth()]} ${year}`; // Format: 15 Jan 2026
+    }
+
+    function calculateDate(baseDateStr, daysPrior) {
+        if (!baseDateStr) return null;
+        const d = new Date(baseDateStr);
+        d.setDate(d.getDate() - parseInt(daysPrior));
+        return formatDate(d);
+    }
+
+    function update() {
+        // Basic Info
+        const name = document.getElementById('ptName').value;
+        const docName = document.getElementById('docName').value.toUpperCase();
+        document.getElementById('outName').innerText = name ? name.toUpperCase() : "PATIENT";
+        document.getElementById('outDocName').innerText = docName;
+        document.getElementById('outDocSign').innerText = docName;
+        document.getElementById('outProc').innerText = document.getElementById('procType').value;
+        document.getElementById('outSession').innerText = document.getElementById('session').value;
+        
+        const procDateVal = document.getElementById('procDate').value;
+        document.getElementById('outDate').innerText = formatDate(new Date(procDateVal));
+
+        // --- BLOOD THINNERS ---
+        const thinnerBody = document.getElementById('table-thinners');
+        thinnerBody.innerHTML = "";
+        let hasThinners = false;
+
+        const clopCheck = document.querySelector('#grp-clop .med-check');
+        const clopAction = document.getElementById('clopAction').value;
+        document.getElementById('aspirinBridgeText').style.display = (clopCheck.checked && clopAction === 'bridge') ? 'block' : 'none';
+
+        const thinnerGroups = ['grp-aspirin', 'grp-clop', 'grp-tica', 'grp-apix', 'grp-riva', 'grp-dabi', 'grp-warf'];
+        
+        thinnerGroups.forEach(id => {
+            const grp = document.getElementById(id);
+            const check = grp.querySelector('.med-check');
+            
+            if(check.checked) {
+                hasThinners = true;
+                const name = check.dataset.name;
+                const daysSelect = grp.querySelector('.med-days');
+                const timeSelect = grp.querySelector('.med-time');
+                const noteInput = grp.querySelector('.med-note');
+                
+                let dateStr = calculateDate(procDateVal, daysSelect.value);
+
+                // Timing
+                if(timeSelect) dateStr += ` (${timeSelect.value})`;
+                if(noteInput && noteInput.value) dateStr += ` - ${noteInput.value}`;
+
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td><strong>${name}</strong></td><td>Last dose on: <strong>${dateStr}</strong></td>`;
+                thinnerBody.appendChild(tr);
+            }
+        });
+        document.getElementById('section-thinners').style.display = hasThinners ? 'block' : 'none';
+
+        // --- DIABETES ---
+        const dmBody = document.getElementById('table-diabetes');
+        dmBody.innerHTML = "";
+        let hasDM = false;
+
+        // 1. Tablets (OHGs) Logic
+        const ohgGroups = [
+            {id: 'grp-sglt2', type: 'days'}, 
+            {id: 'grp-met', type: 'action'}, 
+            {id: 'grp-glp1', type: 'action'}, 
+            {id: 'grp-sulf', type: 'action'}
+        ];
+
+        ohgGroups.forEach(item => {
+            const grp = document.getElementById(item.id);
+            const check = grp.querySelector('.med-check');
+            if(check.checked) {
+                hasDM = true;
+                const name = check.dataset.name;
+                let instruction = "";
+
+                if (item.type === 'days') {
+                    // SGLT2: simple days prior calculation
+                    const days = grp.querySelector('.med-days').value;
+                    instruction = `Stop. Last dose on: <strong>${calculateDate(procDateVal, days)}</strong>`;
+                } else {
+                    // Metformin/Sulf: Calculate specific date based on dropdown
+                    const daysPrior = grp.querySelector('.med-action-select').value;
+                    const dateStr = calculateDate(procDateVal, daysPrior);
+                    instruction = `Stop. Last dose on: <strong>${dateStr}</strong>`;
+                }
+                
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td><strong>${name}</strong></td><td>-</td><td>${instruction}</td>`;
+                dmBody.appendChild(tr);
+            }
+        });
+
+        // 2. Insulin Logic
+        const insGroups = ['grp-ins-long', 'grp-ins-rapid'];
+        insGroups.forEach(id => {
+            const grp = document.getElementById(id);
+            const check = grp.querySelector('.med-check');
+            
+            if(check.checked) {
+                hasDM = true;
+                const name = check.dataset.name;
+                const doseInput = grp.querySelector('.med-dose').value;
+                const action = grp.querySelector('.med-ins-action').value;
+                
+                let doseNum = parseFloat(doseInput);
+                if (isNaN(doseNum)) doseNum = 0;
+                
+                let instruction = "";
+                let calcDose = 0;
+
+                // Logic for calculation
+                if (action === 'half_night') {
+                    calcDose = doseNum / 2;
+                    instruction = `Take <strong>HALF DOSE (${calcDose} Units)</strong> the night before procedure.`;
+                } else if (action === 'half_morn') {
+                    calcDose = doseNum / 2;
+                    instruction = `Take <strong>HALF DOSE (${calcDose} Units)</strong> the morning of procedure.`;
+                } else if (action === 'omit_morn') {
+                    instruction = `<strong>OMIT (Do not take)</strong> the morning of procedure.`;
+                } else if (action === 'full_night') {
+                    instruction = `Take <strong>FULL DOSE (${doseNum} Units)</strong> the night before.`;
+                }
+
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td><strong>${name}</strong></td><td>${doseNum} Units</td><td>${instruction}</td>`;
+                dmBody.appendChild(tr);
+            }
+        });
+
+        document.getElementById('section-diabetes').style.display = hasDM ? 'block' : 'none';
+    }
+
+    async function copyToClipboard() {
+        const content = document.getElementById('letterOutput').innerHTML;
+        const blob = new Blob([content], { type: 'text/html' });
+        const data = [new ClipboardItem({ 'text/html': blob })];
+        try {
+            await navigator.clipboard.write(data);
+            alert('Copied! Paste into EMR.');
+        } catch (err) {
+            alert('Manual copy required.');
+        }
+    }
+</script>
+
+</body>
+</html>
